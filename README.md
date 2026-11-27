@@ -1,3 +1,90 @@
 # DorkIntel MCP
 
-Scope-aware, passive public search-index research for authorized security assessments. Initial development repository.
+**v0.1.0 — experimental, not production-qualified.** Local-first, passive search-index evidence for authorized security research. Designed for Codex and Gemini with separate execution and analysis profiles.
+
+## Features
+
+- Exact-host, operator-managed scope snapshot with exclusions, expiry and SHA-256 provenance.
+- Public documentation, developer guides, API documentation, release notes, security policy, public advisories and help-center query templates.
+- Brave Search, Google via Serper, and local SearXNG with explicit Google, Bing, DuckDuckGo and Brave engine selection.
+- Scope-checked URL projections, duplicate removal, provider attribution and SQLite evidence.
+- Read-only by default; no target crawling, arbitrary raw dorks, credential collection, secret scanning or exploitation.
+- Network requests go only to configured search providers; SearXNG may contact upstream engines. Search queries disclose target names to providers.
+
+## Fedora / Linux setup
+
+```sh
+git clone https://github.com/tobiasGuta/dorkintel-mcp.git
+cd dorkintel-mcp
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev]'
+python -m pytest -q
+install -d -m 700 ~/.config/dorkintel
+install -m 600 examples/scope.example.json ~/.config/dorkintel/scope.json
+```
+
+Edit the scope file with exact authorized DNS hostnames, explicit exclusions, an authorization reference and a real expiration timestamp. The example is deliberately expired. Wildcard scopes and path-level authorization are not supported: do not add a host if only some of its paths are authorized. No agent tool can modify the scope. A scope record is an operator assertion, not independent proof of permission.
+
+Configure provider keys in your local environment, never in Git:
+
+- BRAVE_SEARCH_API_KEY: Brave Search API.
+- SERPER_API_KEY: Serper Google results.
+- DORKINTEL_SEARXNG_PORT: local SearXNG port on 127.0.0.1, JSON format enabled.
+
+No provider is required to preview queries. Live queries can cost money; limits are 50 attempts per process, a two-second per-provider cooldown, and 20 returned results per call. These are not durable or account-wide quotas. Configure hard spending limits at the provider.
+
+## Client configuration
+
+Use the absolute path to the virtual environment executable. For an execution client, explicitly set DORKINTEL_READONLY=0; keep the default (1) for the analysis client. Set DORKINTEL_SCOPE and DORKINTEL_DB to matching absolute local paths if the defaults are unsuitable. Keys can be inherited from the launching environment.
+
+Codex TOML example (add to your existing configuration):
+
+```toml
+[mcp_servers.dorkintel]
+command = "/absolute/path/dorkintel-mcp/.venv/bin/dorkintel"
+[mcp_servers.dorkintel.env]
+DORKINTEL_READONLY = "0"
+```
+
+Gemini settings JSON example (merge into existing settings):
+
+```json
+{
+  "mcpServers": {
+    "dorkintel": {
+      "command": "/absolute/path/dorkintel-mcp/.venv/bin/dorkintel",
+      "env": {"DORKINTEL_READONLY": "1"}
+    }
+  }
+}
+```
+
+Client configuration and inherited environment behavior should be checked against installed client versions. Read-only is an MCP feature boundary, not an OS sandbox; use separate OS permissions if agents can otherwise execute shell commands.
+
+## MCP tools
+
+| Tool | Function |
+| --- | --- |
+| list_providers | Provider configuration, presets and mode |
+| preview_query | Compile scope-bound query without network |
+| search_scoped | Execute one public-resource index query |
+| list_search_history | View current-snapshot records |
+| get_search_evidence | Read one record |
+| compare_results | Compare matching intent URL projections |
+
+Example tool arguments: host=example.com, preset=documentation, provider=brave, filetype=pdf, max_results=10. This example only works after a valid, authorized scope is configured.
+
+## Evidence and limits
+
+Search observations are **not vulnerabilities, verified URLs or proof of asset existence**. URLs are projected by removing query and fragment components; this is lossy by design. No result page is fetched. Titles/snippets are intentionally omitted to reduce sensitive content and prompt-injection exposure; URL paths remain untrusted. Provider operator behavior is not guaranteed. SearXNG results with missing or mismatched engine attribution are dropped. Result comparisons are index comparisons, not change detection on actual sites.
+
+SQLite defaults to ~/.local/share/dorkintel/evidence.sqlite and requires private file permissions. Scope digest must match for history access; scope changes invalidate access to earlier records through MCP. Keep the database private and follow program data retention requirements. This release assumes one trusted local operator, not multi-user or hostile local filesystem isolation.
+
+## Development status
+
+Mock-based tests are included; live credentials, provider fidelity benchmarks, Codex/Gemini interoperability and dependency locking are outstanding. Recon MCP / H1-Scope-Watcher integration is intentionally deferred until their versioned contracts are verified. No official provider partnership is implied.
+
+References: [Brave API](https://api-dashboard.search.brave.com/app/documentation/web-search), [Serper](https://serper.dev/), [SearXNG API](https://docs.searxng.org/dev/search_api.html), [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk).
+
+See SECURITY.md for the threat model.
