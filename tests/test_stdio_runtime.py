@@ -3,7 +3,6 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 import os
-from pathlib import Path
 import sys
 
 from mcp import ClientSession, StdioServerParameters
@@ -16,18 +15,36 @@ import pytest
 CHILD = """
 import os
 import httpx
-from functools import partial
+import sys
 from dorkintel import providers
 
 def reply(request):
     assert request.url.host == "api.search.brave.com"
     assert request.headers["X-Subscription-Token"] == "fixture-not-a-real-key"
+    assert request.url.params["q"] == 'site:example.com "documentation"'
+    print("FIXTURE_HTTP_CALL", file=sys.stderr, flush=True)
     if os.environ["FIXTURE_STATUS"] == "429":
         return httpx.Response(429, json={"error": "private-fixture-body"})
     return httpx.Response(200, json={"web": {"results": [
         {"url": "https://example.com/docs"}]}})
 
-providers.httpx.AsyncClient = partial(httpx.AsyncClient, transport=httpx.MockTransport(reply))
+# Fail closed even if transport injection accidentally stops working.
+def deny_sync(self, request):
+    raise AssertionError("Unexpected real HTTPX network transport")
+
+async def deny_async(self, request):
+    raise AssertionError("Unexpected real HTTPX network transport")
+
+httpx.HTTPTransport.handle_request = deny_sync
+httpx.AsyncHTTPTransport.handle_async_request = deny_async
+
+real_search = providers._search
+
+async def fixture_search(plan, count, transport=None):
+    assert transport is None
+    return await real_search(plan, count, transport=httpx.MockTransport(reply))
+
+providers._search = fixture_search
 from dorkintel.server import main
 main()
 """
@@ -73,7 +90,7 @@ def test_search_over_stdio(tmp_path, status):
                     args = {"host": "example.com", "preset": "documentation",
                             "provider": "brave", "max_results": 10}
                     result = await call("search_scoped", args)
-                    assert result["status"] == ("ok" if status == "200" else "rate_limited")
+                    assert result["status"] == ("ok" if status == "200" else "rate_limited"), result
                     assert len(result["results"]) == (1 if status == "200" else 0)
                     assert not result["target_contacted_by_dorkintel"]
                     stored = await call("get_search_evidence", {"evidence_id": result["id"]})
@@ -90,6 +107,8 @@ def test_search_over_stdio(tmp_path, status):
     with logfile.open("w") as errlog:
         asyncio.run(exercise(errlog))
     logs = logfile.read_text()
+    assert logs.count("FIXTURE_HTTP_CALL") == 1, "Mock transport must execute exactly once"
+    assert "Unexpected real HTTPX network transport" not in logs
     for forbidden in ("fixture-not-a-real-key", "private-fixture-body",
                       "site:example.com", "HTTP Request:", "was never awaited"):
         assert forbidden not in logs
