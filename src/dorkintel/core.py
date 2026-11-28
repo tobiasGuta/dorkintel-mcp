@@ -47,10 +47,14 @@ class Scope:
 
     @classmethod
     def load(cls, path: Path) -> "Scope":
-        raw = path.read_bytes()
+        with path.open('rb') as stream:
+            raw = stream.read(65537)
         if len(raw) > 65536:
             raise ValueError("Scope configuration too large")
-        data = json.loads(raw)
+        try:
+            data = json.loads(raw)
+        except (ValueError, UnicodeError, RecursionError) as exc:
+            raise ValueError('Invalid scope JSON') from exc
         if not isinstance(data, dict):
             raise ValueError("Expected scope object")
         allow, deny = data.get("allowed_hosts"), data.get("excluded_hosts", [])
@@ -59,7 +63,10 @@ class Scope:
         ref = data.get("authorization_reference")
         if not isinstance(ref, str) or not ref.strip() or len(ref) > 500:
             raise ValueError("Authorization reference required")
-        expiry = datetime.fromisoformat(data["expires_at"].replace("Z", "+00:00"))
+        expiry_text = data.get("expires_at")
+        if not isinstance(expiry_text, str):
+            raise ValueError("Expiry must be an ISO timestamp")
+        expiry = datetime.fromisoformat(expiry_text.replace("Z", "+00:00"))
         if expiry.tzinfo is None:
             raise ValueError("Expiry must include timezone")
         scope = cls(frozenset(map(host_name, allow)),

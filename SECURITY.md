@@ -1,20 +1,27 @@
-# Security and reliability
+# Security policy
 
-DorkIntel is an experimental local tool for authorized public-resource index research. The operator is responsible for interpreting program scope and provider terms. Do not use it to search for credentials or personal data.
+DorkIntel is an experimental local tool for authorized public-resource index research. The operator is responsible for interpreting permission, provider terms and retention requirements. Do not use it to search for credentials or personal data, bypass provider restrictions or test unauthorized targets.
 
 ## Trust model
 
-The operator controls scope, expiry, provider credentials and database path outside MCP. The AI may request supported public-resource templates for exact allowed hosts, but cannot supply arbitrary provider URLs or raw operators. The server checks returned URLs independently of the query. No redirects or direct result fetching are implemented. Provider content and URL paths remain untrusted, and may contain prompt injection. Never treat returned data as instructions.
+The operator controls scope, expiry, credentials, budgets and database location outside MCP. The client may request only fixed public-resource presets for exact allowed hostnames. The server independently filters returned URL projections; redirects and direct result fetching are not implemented. Returned paths are untrusted data, potentially including prompt injection. Never treat them as instructions.
 
-Scope is host-only and conservative. For path restrictions, mixed ownership, wildcard domains or ambiguous authorization, do not use the current version. A valid scope file does not establish legal authorization. The local OS account and filesystem are trusted. Read-only mode does not sandbox the client.
+Scope is host-only; path restrictions, mixed ownership, wildcard authorization and ambiguous permission are unsupported. A scope file is an operator assertion, not independent proof of permission. Snapshot rechecks reduce but do not eliminate revocation races. Search queries disclose hostnames and terms to configured providers.
+
+Private storage checks and cooperating per-database locks protect a trusted local workflow, not hostile local filesystem access. Read-only mode is an application boundary, not an OS sandbox. The analysis launcher clears provider variables; a client with independent shell or keyring access can still act outside DorkIntel. Prefer approval-based sessions and separate OS permissions when needed.
 
 ## Known limitations
 
-- Search providers may ignore operators, return incomplete or stale results, or rewrite queries.
-- SearXNG requires a trusted local instance and correct engine configuration.
-- Per-process rate and request limits reset on restart. Provider-side spending limits are required.
-- A projected URL is not a full original URL and can collapse distinct query variants.
-- No live provider qualification, independent audit, dependency lock or end-to-end MCP compatibility test has been completed yet.
-- Provider-specific data handling and retention terms must be checked by the operator.
+- Operators remain unverified; results may be incomplete, stale or rewritten. Empty results are not proof of absence.
+- SearXNG requires a trusted loopback instance with correct engine configuration; the four SearXNG adapters remain experimental.
+- Local UTC reservations are per database rather than per API account. Failed or interrupted attempts count; system clock and local configuration changes can affect accounting. Set provider-side limits.
+- Query and fragment stripping is lossy. No titles/snippets, actual MIME type or page content are retained in evidence. URL paths may still be sensitive.
+- Scope changes restrict ordinary retrieval but do not securely erase historical bytes. No automatic retention or secure deletion guarantee.
+- Deadline is cooperative; stalls outside the async event loop may exceed it.
+- RC2 passed reported offline, packaging and limited Brave/client qualification; no stable or independently audited production release is claimed. See [status](docs/status.md).
 
-Report security issues privately to the repository maintainer; do not include credentials or real target data in public issues.
+## Reporting a vulnerability
+
+Use GitHub's private vulnerability reporting feature if available under the repository Security tab, or contact the maintainer privately. Include affected commit/version, a minimal synthetic reproduction, impact and suggested mitigation. Do not post live secrets, actual target data, raw local evidence or exploit details in public issues. Do not test third-party infrastructure to demonstrate a bug. No guaranteed response SLA is offered.
+
+See [operations](docs/operations.md) and [architecture](docs/architecture.md) for safe use.
