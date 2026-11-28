@@ -34,11 +34,11 @@ def initialize(db):
 
 def reserve(db, provider):
     daily, monthly = limits()
-    now = time.time()
-    date = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
     # Serialize reservations across MCP processes sharing this database.
     db.execute("BEGIN IMMEDIATE")
     try:
+        now = time.time()
+        date = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
         if db.execute("SELECT COUNT(*) FROM attempts WHERE day=?", (date,)).fetchone()[0] >= daily:
             raise ValueError("Daily request budget exhausted")
         if db.execute("SELECT COUNT(*) FROM attempts WHERE month=?", (date[:7],)).fetchone()[0] >= monthly:

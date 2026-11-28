@@ -1,4 +1,6 @@
 """Bounded provider adapters; never fetch URLs returned by search."""
+import asyncio
+from dataclasses import dataclass
 import json
 import os
 import httpx
@@ -24,6 +26,17 @@ def failure_status(exc):
 
 
 MAX_BYTES = 2_000_000
+REQUEST_DEADLINE = 30.0
+
+
+@dataclass
+class SearchBatch:
+    rows: list
+    status: str
+    upstream_rows: int
+    attribution_rejected: int = 0
+    truncated: int = 0
+
 ENGINE = {
     "searxng_google": "google", "searxng_bing": "bing",
     "searxng_duckduckgo": "duckduckgo", "searxng_brave": "brave",
@@ -38,7 +51,7 @@ def configured(provider: str) -> bool:
     return provider in ENGINE and bool(os.getenv("DORKINTEL_SEARXNG_PORT"))
 
 
-def search(plan: dict, count: int, transport=None) -> tuple[list, str]:
+async def _search(plan: dict, count: int, transport=None) -> SearchBatch:
     provider, query = plan["provider"], plan["query"]
     if not configured(provider):
         raise ValueError("Provider not configured")
@@ -59,16 +72,20 @@ def search(plan: dict, count: int, transport=None) -> tuple[list, str]:
         kwargs = {"params": {"q": query, "format": "json", "engines": ENGINE[provider],
                              "categories": "general", "safesearch": 2}}
     # Disable proxy environment inheritance and redirects to avoid key leakage.
-    with httpx.Client(timeout=15, follow_redirects=False, trust_env=False,
-                      transport=transport) as client:
-        with client.stream(method, url, **kwargs) as response:
-            response.raise_for_status()
-            buffer = bytearray()
-            for chunk in response.iter_bytes(chunk_size=65536):
-                if len(buffer) + len(chunk) > MAX_BYTES:
-                    raise ProviderFailure("malformed_response")
-                buffer.extend(chunk)
-    data = json.loads(buffer)
+    async with asyncio.timeout(REQUEST_DEADLINE):
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False,
+                                     transport=transport) as client:
+            async with client.stream(method, url, **kwargs) as response:
+                response.raise_for_status()
+                buffer = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    if len(buffer) + len(chunk) > MAX_BYTES:
+                        raise ProviderFailure("malformed_response")
+                    buffer.extend(chunk)
+    try:
+        data = json.loads(buffer)
+    except (ValueError, UnicodeError, RecursionError) as exc:
+        raise ProviderFailure("malformed_response") from exc
     if not isinstance(data, dict):
         raise ValueError("Malformed provider response")
     status = "ok"
@@ -85,7 +102,7 @@ def search(plan: dict, count: int, transport=None) -> tuple[list, str]:
     else:
         rows, key = data.get("results"), "url"
         failures = data.get("unresponsive_engines", [])
-        if not isinstance(failures, list):
+        if not isinstance(failures, list) or any(not isinstance(x, (list, tuple)) or len(x) < 2 for x in failures):
             raise ProviderFailure("malformed_response")
         for failure in failures:
             if isinstance(failure, (list, tuple)) and len(failure) >= 2 and failure[0] == ENGINE[provider]:
@@ -104,6 +121,10 @@ def search(plan: dict, count: int, transport=None) -> tuple[list, str]:
     if not isinstance(rows, list):
         raise ValueError("Malformed results")
     observations = []
+    attribution_rejected = 0
+    truncated = max(0, len(rows)-100)
+    if truncated:
+        status = "partial"
     for rank, row in enumerate(rows[:100], 1):
         if not isinstance(row, dict):
             status = 'partial'
@@ -113,6 +134,16 @@ def search(plan: dict, count: int, transport=None) -> tuple[list, str]:
             engines = row.get("engines", [])
             if not isinstance(engines, list) or ENGINE[provider] not in engines:
                 status = "partial"
+                attribution_rejected += 1
                 continue
         observations.append((rank, row.get(key)))
-    return observations, status
+    return SearchBatch(observations, status, len(rows), attribution_rejected, truncated)
+
+
+def search(plan: dict, count: int, transport=None) -> SearchBatch:
+    """Synchronous entry point for MCP worker threads; no automatic retry."""
+    try:
+        return asyncio.run(_search(plan, count, transport))
+    except TimeoutError as exc:
+        raise ProviderFailure("timeout") from exc
+

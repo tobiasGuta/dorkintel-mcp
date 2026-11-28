@@ -10,10 +10,10 @@ def test_brave_adapter(monkeypatch):
         assert request.headers["X-Subscription-Token"] == "fixture-key"
         assert request.url.params["q"] == "site:example.com"
         return httpx.Response(200, json={"web": {"results": [{"url": "https://example.com/docs"}]}})
-    rows, status = search({"provider": "brave", "query": "site:example.com"}, 10,
+    batch = search({"provider": "brave", "query": "site:example.com"}, 10,
                           transport=httpx.MockTransport(reply))
-    assert rows == [(1, "https://example.com/docs")]
-    assert status == "ok"
+    assert batch.rows == [(1, "https://example.com/docs")]
+    assert batch.status == "ok"
 
 
 def test_google_adapter(monkeypatch):
@@ -23,7 +23,7 @@ def test_google_adapter(monkeypatch):
         assert request.url.host == "google.serper.dev"
         return httpx.Response(200, json={"organic": [{"link": "https://example.com/"}]})
     assert search({"provider": "google", "query": "site:example.com"}, 10,
-                  transport=httpx.MockTransport(reply))[0] == [(1, "https://example.com/")]
+                  transport=httpx.MockTransport(reply)).rows == [(1, "https://example.com/")]
 
 
 def test_searxng_attribution(monkeypatch):
@@ -34,10 +34,12 @@ def test_searxng_attribution(monkeypatch):
         return httpx.Response(200, json={"results": [
             {"url": "https://example.com/a", "engines": ["google"]},
             {"url": "https://example.com/b", "engines": ["bing"]}]})
-    rows, status = search({"provider": "searxng_bing", "query": "site:example.com"}, 10,
+    batch = search({"provider": "searxng_bing", "query": "site:example.com"}, 10,
                           transport=httpx.MockTransport(reply))
-    assert rows == [(2, "https://example.com/b")]
-    assert status == "partial"
+    assert batch.rows == [(2, "https://example.com/b")]
+    assert batch.status == "partial"
+    assert batch.upstream_rows == 2
+    assert batch.attribution_rejected == 1
 
 
 def test_redirect_not_followed(monkeypatch):

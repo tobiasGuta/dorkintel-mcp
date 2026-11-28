@@ -31,3 +31,7 @@ Reviewed source commit `1627c698a797d5908b6d0d1fdb429ce12b367798`: core.py, prov
 ## Decision
 
 Keep the draft PR unmerged while these findings are resolved or explicitly accepted with documented limitations. Do not broaden search templates or target access during qualification.
+
+## RC1 implementation follow-up
+
+The release candidate adds bounded scope reads and expiry type checks, repeated scope rechecks, cooperative async network deadlines, a cross-process Linux file lock, consistent read/write storage validation, upstream attribution/truncation counters, empty-partial status, v2-only nonempty comparisons and consistent usage snapshot reads. Added offline tests for these changes including concurrent reservation and UTC rollover. These are proposed remediations, not verified closures. Remaining limitations include non-atomic scope revocation, cooperative rather than hard process deadlines, trusted filesystem assumptions, failure-path SDK logging, disk-failure injection, comprehensive provider operator fidelity and actual client interoperability. No scope expansion was introduced.

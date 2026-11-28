@@ -6,9 +6,11 @@ import json
 import os
 import sqlite3
 import time
-import uuid
+import stat
+import fcntl
+from contextlib import contextmanager
 
-from .core import Scope, PROVIDERS, compile_query, project_url
+from .core import Scope, compile_query, project_url
 from . import providers, ledger
 from contextlib import closing
 import httpx
@@ -27,19 +29,64 @@ class Service:
     def preview(self, host, preset, provider, filetype=""):
         return compile_query(self.scope(), host, preset, provider, filetype)
 
+    @staticmethod
+    def _check_private(st, directory=False):
+        kind = stat.S_ISDIR if directory else stat.S_ISREG
+        if not kind(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+            raise ValueError("Storage must be private, owned by operator, and regular")
+
+    def _check_storage(self, create=False):
+        if create:
+            self.db_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._check_private(self.db_path.parent.lstat(), directory=True)
+        # Existing SQLite sidecars must also be private regular files.
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            path = Path(str(self.db_path)+suffix)
+            try:
+                self._check_private(path.lstat())
+            except FileNotFoundError:
+                if not suffix and not create:
+                    raise
+
+    @contextmanager
+    def _request_lock(self):
+        # Separate flock from SQLite's own record locking; local Linux only.
+        self._check_storage(create=True)
+        path = Path(str(self.db_path)+".lock")
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            self._check_private(os.fstat(fd))
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise ValueError("Another search is in progress") from exc
+            yield
+        finally:
+            os.close(fd)
+
     def connect(self, read=False):
+        self._check_storage(create=not read)
         if read:
-            return sqlite3.connect(self.db_path.resolve().as_uri() + "?mode=ro", uri=True)
-        self.db_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        # Private directory and file, including on first creation.
-        fd = os.open(self.db_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-        os.close(fd)
-        if self.db_path.stat().st_mode & 0o077:
-            raise ValueError("Database permissions must be 0600")
+            return sqlite3.connect(self.db_path.absolute().as_uri() + "?mode=ro", uri=True)
+        fd = os.open(self.db_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            self._check_private(os.fstat(fd))
+        finally:
+            os.close(fd)
         db = sqlite3.connect(self.db_path)
-        db.execute("CREATE TABLE IF NOT EXISTS evidence (id TEXT PRIMARY KEY, ts TEXT NOT NULL, body TEXT NOT NULL)")
-        ledger.initialize(db)
-        return db
+        try:
+            db.execute("CREATE TABLE IF NOT EXISTS evidence (id TEXT PRIMARY KEY, ts TEXT NOT NULL, body TEXT NOT NULL)")
+            ledger.initialize(db)
+            return db
+        except BaseException:
+            db.close()
+            raise
+
+    def _scope_current(self, scope):
+        try:
+            return self.scope().digest == scope.digest
+        except (ValueError, OSError):
+            return False
 
     def execute(self, host, preset, provider, filetype="", max_results=10):
         if self.readonly:
@@ -50,28 +97,30 @@ class Service:
         plan = compile_query(scope, host, preset, provider, filetype)
         if not providers.configured(provider):
             raise ValueError("Provider not configured")
-        with self.lock, closing(self.connect()) as db:
+        with self.lock, self._request_lock(), closing(self.connect()) as db:
             scope.check_expiry()
             ident = ledger.reserve(db, provider)
             started = time.monotonic()
             rows, status = [], "provider_unavailable"
+            upstream_rows = attribution_rejected = truncated = 0
             try:
                 # Recheck the operator-controlled snapshot immediately before dispatch.
-                if self.scope().digest != scope.digest:
+                if not self._scope_current(scope):
                     raise providers.ProviderFailure("scope_changed")
-                rows, status = providers.search(plan, max_results)
+                batch = providers.search(plan, max_results)
+                rows, status = batch.rows, batch.status
+                upstream_rows, attribution_rejected, truncated = (
+                    batch.upstream_rows, batch.attribution_rejected, batch.truncated)
             except (httpx.HTTPError, ValueError, OSError) as exc:
                 status = providers.failure_status(exc)
             elapsed = round((time.monotonic()-started)*1000)
             observations, seen = [], set()
             counts = {"examined": len(rows), "malformed_or_unsafe": 0,
                       "scope_mismatch": 0, "duplicates": 0, "accepted": 0,
-                      "beyond_limit": 0}
+                      "beyond_limit": 0, "upstream_rows": upstream_rows,
+                      "attribution_rejected": attribution_rejected, "truncated": truncated}
             # No stale-scope results are exposed or recorded.
-            try:
-                if self.scope().digest != scope.digest:
-                    status = "scope_changed"
-            except (ValueError, OSError, KeyError, TypeError):
+            if not self._scope_current(scope):
                 status = "scope_changed"
             if status in ("ok", "partial"):
                 for rank, raw in rows:
@@ -101,8 +150,12 @@ class Service:
                         status = "malformed_results"
                     elif status == "ok":
                         status = "empty_unverified"
+                    else:
+                        status = "empty_partial"
                 elif counts["scope_mismatch"] or counts["malformed_or_unsafe"]:
                     status = "partial"
+            if not self._scope_current(scope):
+                status, observations = "scope_changed", []
             record = {"id": ident, "timestamp": datetime.now(timezone.utc).isoformat(),
                       "schema": "dorkintel.evidence.v2", "plan": plan, "status": status,
                       "target_contacted_by_dorkintel": False, "results": observations,
@@ -114,8 +167,8 @@ class Service:
                 if status != "scope_changed":
                     db.execute("INSERT INTO evidence VALUES (?, ?, ?)",
                                (ident, record["timestamp"], json.dumps(record)))
-            if status == "scope_changed":
-                return {"status": status, "id": ident, "results": []}
+            if status == "scope_changed" or not self._scope_current(scope):
+                return {"status": "scope_changed", "id": ident, "results": []}
             return record
 
     def usage(self):
@@ -124,7 +177,9 @@ class Service:
             return {"daily_limit": daily, "monthly_limit": monthly, "daily_used": 0,
                     "monthly_used": 0, "accounting": "per_database_utc", "providers": []}
         with closing(self.connect(read=True)) as db:
-            return ledger.snapshot(db)
+            with db:
+                db.execute("BEGIN")
+                return ledger.snapshot(db)
 
     def history(self, limit=20):
         if type(limit) is not int or not 1 <= limit <= 100:
@@ -140,7 +195,7 @@ class Service:
                     records.append(r)
                 if len(records) == limit:
                     break
-        return records
+        return records if self._scope_current(scope) else []
 
     def get(self, evidence_id):
         scope = self.scope()
@@ -153,16 +208,20 @@ class Service:
         record = json.loads(row[0])
         if record["plan"]["scope_digest"] != scope.digest or not scope.permits(record["plan"]["host"]):
             return None
-        return record
+        return record if self._scope_current(scope) else None
 
     def compare(self, first_id, second_id):
         a, b = self.get(first_id), self.get(second_id)
         if a is None or b is None:
             raise ValueError("Evidence not available under current scope")
+        if any(r.get("schema") != "dorkintel.evidence.v2" or not r.get("results") for r in (a,b)):
+            raise ValueError("Compare only nonempty v2 observations")
         if a["status"] != "ok" or b["status"] != "ok":
             raise ValueError("Compare only successful non-partial observations")
         if any(a["plan"][key] != b["plan"][key] for key in ("host", "preset", "filetype")):
             raise ValueError("Compare matching search intents only")
+        if a["plan"]["scope_digest"] != b["plan"]["scope_digest"] or self.scope().digest != a["plan"]["scope_digest"]:
+            raise ValueError("Scope changed during comparison")
         left = {x["url_projection"] for x in a["results"]}
         right = {x["url_projection"] for x in b["results"]}
         return {"first": first_id, "second": second_id, "shared": sorted(left & right),

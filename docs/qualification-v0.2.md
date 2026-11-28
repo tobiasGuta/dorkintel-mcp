@@ -35,3 +35,7 @@ The exact 33 dependency versions from the reported freeze are preserved in [qual
 - Do not merge or release until reviewed. Recon MCP integration is deferred until contracts are verified.
 
 No API keys, private target details or real vulnerability evidence are included here.
+
+## RC1 retest required
+
+Runtime modifications after the documented source commit invalidate its release-level qualification. Run the complete offline suite, pip check, repeat isolated one-request runtime test (application version 0.2.0rc1), verify failure-path logging, and re-audit the actual installed dependency set before release. The earlier version snapshot remains historical evidence, not a hash lock.

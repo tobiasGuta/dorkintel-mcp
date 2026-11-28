@@ -12,11 +12,11 @@ def test_evidence_and_readonly(tmp_path, monkeypatch):
         "expires_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()}))
     db = tmp_path / "private" / "evidence.sqlite"
     monkeypatch.setattr(providers, "configured", lambda _: True)
-    monkeypatch.setattr(providers, "search", lambda *_: ([
+    monkeypatch.setattr(providers, "search", lambda *_: providers.SearchBatch([
         (1, "https://example.com/doc?a=1"),
         (2, "https://example.com/doc?a=2"),
         (3, "https://evil.example/doc"),
-    ], "ok"))
+    ], "ok", 3))
     writer = Service(scope, db)
     result = writer.execute("example.com", "documentation", "brave")
     assert result["results"] == [{"url_projection": "https://example.com/doc",

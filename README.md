@@ -1,6 +1,6 @@
 # DorkIntel MCP
 
-**v0.2.0 development preview — experimental, not production-qualified.** Local-first, passive search-index evidence for authorized security research. Designed for Codex and Gemini with separate execution and analysis profiles.
+**v0.2.0rc1 release candidate — experimental, not production-qualified.** Local-first, passive search-index evidence for authorized security research. Designed for Codex and Gemini with separate execution and analysis profiles.
 
 ## Features
 
@@ -93,7 +93,7 @@ See SECURITY.md for the threat model.
 
 ## v0.2 evidence quality
 
-The v2 schema adds counts, timing, and explicit status values. Empty, partial, rejected or failed searches are not proof of absence. Circuit breakers pause failed providers (24h for CAPTCHA/access denial, 1h for rate limits, shorter intervals for other errors). No retries or fallback are automatic. HTTP transport logs are suppressed in the server; provider queries and local evidence remain sensitive. Old v1 records are readable under their original scope digest; no historical usage is inferred. Use a private database shared by your two clients, and avoid parallel independent databases if enforcing a single budget.
+The v2 schema adds counts, timing, and explicit status values. Upstream counts, attribution rejections and adapter truncation are distinguished from examined rows. Empty partial responses are not genuine empty results. Empty, partial, rejected or failed searches are not proof of absence. Circuit breakers pause failed providers (24h for CAPTCHA/access denial, 1h for rate limits, shorter intervals for other errors). No retries or fallback are automatic. HTTP transport logs are suppressed in the server; provider queries and local evidence remain sensitive. Old v1 records are readable under their original scope digest but cannot participate in comparisons; no historical usage is inferred. Use a private database shared by your two clients, and avoid parallel independent databases if enforcing a single budget.
 
 ## Tested dependency snapshot
 
@@ -109,3 +109,5 @@ python -m pytest -q
 ```
 
 This snapshot is version-pinned, not hash-locked; build isolation may still resolve build dependencies separately. It is not verified for other Python versions/platforms. Re-audit before deployment.
+
+RC1 uses a cooperative 30-second async network deadline and a nonblocking, per-database Linux file lock across live search execution. A process that stalls outside the async event loop may exceed the deadline, but a second cooperating writer cannot dispatch while the file lock is held. The lock is not an OS sandbox. Use a private, operator-owned database directory (0700) and file (0600). Existing sidecars must also be private. Scope rechecks reduce but cannot eliminate local revocation races or retract submitted queries. Do not delete the lock file while clients run. Release-candidate tests must be rerun before trusting it.

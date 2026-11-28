@@ -27,7 +27,7 @@ def service(tmp_path, monkeypatch):
     ([(1, "https://example.com/doc"), (2, "http:///go/v1/broken")], "partial"),
 ])
 def test_quality(service, monkeypatch, rows, expected):
-    monkeypatch.setattr(providers, "search", lambda *_: (rows, "ok"))
+    monkeypatch.setattr(providers, "search", lambda *_: providers.SearchBatch(rows, "ok", len(rows)))
     result = service.execute("example.com", "documentation", "brave")
     assert result["status"] == expected
     assert result["schema"] == "dorkintel.evidence.v2"
@@ -38,7 +38,7 @@ def test_quality(service, monkeypatch, rows, expected):
 
 def test_budget_across_instances(service, monkeypatch):
     monkeypatch.setenv("DORKINTEL_DAILY_LIMIT", "1")
-    monkeypatch.setattr(providers, "search", lambda *_: ([], "ok"))
+    monkeypatch.setattr(providers, "search", lambda *_: providers.SearchBatch([], "ok", 0))
     service.execute("example.com", "documentation", "brave")
     other = Service(service.scope_path, service.db_path)
     with pytest.raises(ValueError, match="Daily"):
@@ -82,7 +82,7 @@ def test_reservation_survives_interruption(service):
 def test_scope_change_discards_results(service, monkeypatch):
     def changed(*_):
         service.scope_path.write_text(service.scope_path.read_text()+"\n")
-        return [(1, "https://example.com/doc")], "ok"
+        return providers.SearchBatch([(1, "https://example.com/doc")], "ok", 1)
     monkeypatch.setattr(providers, "search", changed)
     result = service.execute("example.com", "documentation", "brave")
     assert result["status"] == "scope_changed"

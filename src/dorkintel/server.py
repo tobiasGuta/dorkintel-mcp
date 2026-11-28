@@ -8,11 +8,13 @@ from .core import PRESETS, PROVIDERS
 from .providers import configured
 from .service import Service
 import httpx
+import sqlite3
 
 mcp = FastMCP("DorkIntel")
 # Suppress transport logs containing confidential query URLs.
 for name in ("httpx", "httpcore"):
     logging.getLogger(name).setLevel(logging.CRITICAL + 1)
+    logging.getLogger(name).disabled = True
 home = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))) / "dorkintel"
 service = Service(
     Path(os.environ.get("DORKINTEL_SCOPE", str(Path.home() / ".config/dorkintel/scope.json"))),
@@ -47,11 +49,12 @@ def search_scoped(host: str, preset: str, provider: str, filetype: str = "",
     except httpx.HTTPStatusError as exc:
         # Do not expose provider response bodies, headers, or request URLs.
         return {"status": "provider_error", "http_status": exc.response.status_code}
-    except (httpx.HTTPError, ValueError, OSError) as exc:
+    except (httpx.HTTPError, ValueError, OSError, sqlite3.Error) as exc:
         # Fixed local policy messages only, no query or provider response content.
         known = {"Daily request budget exhausted", "Monthly request budget exhausted",
                  "Provider circuit open", "Provider cooldown: try again later",
-                 "Read-only profile cannot execute searches", "Provider not configured"}
+                 "Read-only profile cannot execute searches", "Provider not configured",
+                 "Another search is in progress"}
         return {"status": "error", "error_type": type(exc).__name__,
                 "reason": str(exc) if str(exc) in known else "request_rejected"}
 
