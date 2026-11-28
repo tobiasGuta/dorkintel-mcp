@@ -1,0 +1,36 @@
+name: Offline qualification
+on:
+  push:
+    branches: [main, 'develop/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.15']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install development dependencies
+        run: |
+          python -m pip install -e '.[dev]'
+          python -m pip check
+      - name: Offline regression suite
+        run: python -m pytest -q
+      - name: Audit resolved dependencies
+        run: |
+          python -m pip freeze --exclude-editable > /tmp/dorkintel-ci-requirements.txt
+          python -m venv /tmp/dorkintel-ci-audit
+          /tmp/dorkintel-ci-audit/bin/python -m pip install pip-audit==2.10.1
+          /tmp/dorkintel-ci-audit/bin/pip-audit --strict -r /tmp/dorkintel-ci-requirements.txt
