@@ -126,3 +126,7 @@ PYTHONPATH="$PWD/src" .venv-repro/bin/python -m pytest -q
 ```
 
 This verifies third-party runtime/development wheels and tests the checked-out source directly. It does not install the project entry point or lock build tooling. Build backend and pip are outside this lock; verify them separately before a reproducible packaged deployment. Fresh installation verification remains pending. No wheel binaries are committed.
+
+### Offline packaged build (qualification procedure)
+
+With the runtime wheelhouse and a separately downloaded setuptools wheel available locally, use the [build backend lock](requirements/rc2-build.lock) in a separate build environment. Install both locks using pip --no-index --require-hashes, then use pip wheel --no-build-isolation --no-deps --no-index to build the project wheel. Install that wheel using --no-deps --no-index in a separate environment populated from the runtime lock. Run tests outside the source tree and check the installed console script. This procedure is pending packaged-build qualification; pip and the interpreter are not locked, and the project wheel is a locally generated artifact rather than a third-party locked wheel.
