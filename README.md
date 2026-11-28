@@ -85,7 +85,7 @@ SQLite defaults to ~/.local/share/dorkintel/evidence.sqlite and requires private
 
 ## Development status
 
-The operator reported 26 passing v0.1 tests and a successful live Brave public-documentation MCP smoke test. SearXNG engines remain experimental after access denial, scope mismatch, CAPTCHA and malformed URLs. The v0.2 branch requires independent offline and live regression qualification; comprehensive operator fidelity, Codex/Gemini interoperability and dependency locking remain outstanding. Recon MCP / H1-Scope-Watcher integration is intentionally deferred until their versioned contracts are verified. No official provider partnership is implied.
+The operator reported 26 passing v0.1 tests and a successful live Brave public-documentation MCP smoke test. SearXNG engines remain experimental after access denial, scope mismatch, CAPTCHA and malformed URLs. The operator reported 38 passing v0.2 offline tests, a successful live Brave MCP smoke test, persistent budget enforcement, read-only verification, and no known dependency vulnerabilities in a strict pip-audit scan. See [qualification notes](docs/qualification-v0.2.md) and [preliminary source review](docs/source-review-v0.2.md). Comprehensive operator fidelity, Codex/Gemini interoperability, hash-verified dependency locking and source review remediation remain outstanding. Recon MCP / H1-Scope-Watcher integration is intentionally deferred until their versioned contracts are verified. No official provider partnership is implied.
 
 References: [Brave API](https://api-dashboard.search.brave.com/app/documentation/web-search), [Serper](https://serper.dev/), [SearXNG API](https://docs.searxng.org/dev/search_api.html), [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk).
 
@@ -94,3 +94,18 @@ See SECURITY.md for the threat model.
 ## v0.2 evidence quality
 
 The v2 schema adds counts, timing, and explicit status values. Empty, partial, rejected or failed searches are not proof of absence. Circuit breakers pause failed providers (24h for CAPTCHA/access denial, 1h for rate limits, shorter intervals for other errors). No retries or fallback are automatic. HTTP transport logs are suppressed in the server; provider queries and local evidence remain sensitive. Old v1 records are readable under their original scope digest; no historical usage is inferred. Use a private database shared by your two clients, and avoid parallel independent databases if enforcing a single budget.
+
+## Tested dependency snapshot
+
+For reproducing the operator-reported Fedora Python 3.15.2 environment, use a fresh virtual environment and the exact-version development dependency snapshot:
+
+```sh
+python3 -m venv .venv-repro
+source .venv-repro/bin/activate
+python -m pip install -r requirements/qualified-fedora-py315.txt
+python -m pip install --no-deps -e '.[dev]'
+python -m pip check
+python -m pytest -q
+```
+
+This snapshot is version-pinned, not hash-locked; build isolation may still resolve build dependencies separately. It is not verified for other Python versions/platforms. Re-audit before deployment.

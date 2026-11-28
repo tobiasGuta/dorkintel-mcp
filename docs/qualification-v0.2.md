@@ -1,14 +1,37 @@
 # Qualification notes — v0.2 development preview
 
-Operator-reported v0.1 tests (2026-11-27): 26 offline tests passed on Fedora with Python 3.15.2; stdio initialization and six tools verified. Brave direct query returned 10/10 exact-host results in 0.82s; a second query through MCP returned 10/10 and identical SQLite evidence retrieval. These are small public-documentation smoke tests, not comprehensive search qualification.
+## Baseline observations
+
+Operator-reported v0.1 tests (2026-11-27): 26 offline tests passed on Fedora with Python 3.15.2; stdio initialization and six tools verified. Brave direct query returned 10/10 exact-host results in 0.82s; a second query through MCP returned 10/10 and identical SQLite evidence retrieval.
 
 SearXNG: Google access denied; Bing returned 0/30 exact-host matches in three scoped queries; DuckDuckGo returned CAPTCHA; Brave returned malformed URLs. No provider bypass or automatic fallback is planned.
 
-## Acceptance gates
-- Run all offline tests, including new persistent ledger and failure classification tests.
-- Confirm two profiles over stdio, no API key or query logged, read-only mode cannot search.
-- Verify a single controlled public-documentation Brave query in an isolated database, then retrieve/export it and check budget counters.
-- Verify operator capability behavior on owned fixtures, dependency audit, compatibility with Codex and Gemini, and storage permissions.
+## v0.2 test record
+
+Source commit: `1627c698a797d5908b6d0d1fdb429ce12b367798`. Operator-reported terminal output, 2026-11-27 local date (America/New_York). Clean working tree reported. Python 3.15.2, pip 26.1.2, MCP 1.30.0, HTTPX 0.29.0, pytest 9.2.0.
+
+| Check | Observation |
+| --- | --- |
+| Offline suite | 38 passed in 0.22s |
+| pip check | No broken requirements found |
+| MCP stdio | Eight tools; application version 0.2.0 |
+| Live Brave documentation query | 10 examined, 10 accepted, zero malformed, mismatched, duplicate or over-limit |
+| Live query latency | 492 ms |
+| Evidence | Retrieval identical; v1 export envelope containing v2 evidence |
+| Budget | One reservation; survives restart; further search blocked |
+| Read-only | Evidence accessible; execution blocked |
+| Logging | No full HTTP query line visible in supplied successful smoke-test output |
+| pip-audit 2.10.1, strict | No known vulnerabilities found |
+
+The exact 33 dependency versions from the reported freeze are preserved in [qualified-fedora-py315.txt](../requirements/qualified-fedora-py315.txt). This includes development dependencies, excludes the editable project, and is not a hash-verified lock. Audit findings reflect the reported scan time, not a guarantee of future safety. The author has not independently rerun the operator's tests.
+
+## Remaining release gates
+
+- Address and regression-test the findings in [source-review-v0.2.md](source-review-v0.2.md).
+- Independently reproduce the pinned installation; generate a hash-verified artifact lock and check build dependencies separately.
+- Verify provider operators on owned fixtures; public-documentation smoke tests are not evidence of full operator accuracy or search recall.
+- Qualify Codex and Gemini installed clients and key handling, and verify private storage permissions.
+- Establish automated offline tests and dependency audit. No provider keys should be needed in CI.
 - Do not merge or release until reviewed. Recon MCP integration is deferred until contracts are verified.
 
 No API keys, private target details or real vulnerability evidence are included here.
