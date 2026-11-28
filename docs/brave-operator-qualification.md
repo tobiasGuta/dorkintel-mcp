@@ -29,3 +29,15 @@ Report upstream exact-host rate separately from accepted-row precision when raw 
 References:
 - https://api-dashboard.search.brave.com/documentation/resources/search-operators
 - https://api-dashboard.search.brave.com/api-reference/web/search/get
+
+## Phase A operator-reported results
+
+2026-11-27 America/New_York (2026-11-28 UTC). Qualified RC2 permanent runtime, Brave only, three sequential public-documentation searches previewed before dispatch. All three shared the existing scope digest; target contact indicator false throughout. Operator fidelity remained unverified.
+
+| Case | Status | Latency | Upstream | Examined | Accepted |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A1 | ok | 368 ms | 10 | 10 | 10 |
+| A2 | ok | 793 ms | 10 | 10 | 10 |
+| A3 | empty_unverified | 683 ms | 0 | 0 | 0 |
+
+All reported malformed, scope mismatch, duplicate, beyond-limit, attribution rejection and truncation counters were zero. A1 comparison with the prior equivalent successful observation returned 10 shared and zero unique URL projections on either side (Jaccard similarity 1.0); the reported ranking order also matched. A1 and A2 provide 20/20 observed exact-host rows, not a population estimate of operator fidelity. A3 has no accepted rows and cannot establish PDF precision or recall; zero PDF-like paths is not proof of absence. Phrase accuracy is not measured by RC2's URL-only observations. Daily and monthly per-database UTC accounting rose from 1/20 to 4/20 and 1/200 to 4/200 respectively. Brave recorded four attempts total, last status empty_unverified, circuit closed. No actual result URLs, identifiers, scope hashes or credentials are published. These are operator-reported results, not independently inspected raw records. Independent read-only review and controlled fixture qualification remain pending. No operator status promotion or runtime change is warranted.
