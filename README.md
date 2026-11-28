@@ -130,3 +130,7 @@ This verifies third-party runtime/development wheels and tests the checked-out s
 ### Offline packaged build (qualification procedure)
 
 With the runtime wheelhouse and a separately downloaded setuptools wheel available locally, use the [build backend lock](requirements/rc2-build.lock) in a separate build environment. Install both locks using pip --no-index --require-hashes, then use pip wheel --no-build-isolation --no-deps --no-index to build the project wheel. Install that wheel using --no-deps --no-index in a separate environment populated from the runtime lock. Run tests outside the source tree and check the installed console script. The operator successfully completed this procedure on Fedora CPython 3.15.2, with 56 passing tests against the installed wheel; see [qualification notes](docs/qualification-v0.2.md) and [artifact digest](requirements/rc2-package.sha256). pip and the interpreter are not locked, and the project wheel is a locally generated artifact rather than a third-party locked wheel.
+
+### Client interoperability status
+
+The operator reported a successful RC2 permanent deployment and a two-client smoke test using Codex CLI 0.172.0 for one Brave public-documentation search and Gemini via Google Antigravity for read-only retrieval and assessment of the same local evidence. Both reported matching evidence metadata and unchanged accounting during analysis. See [qualification notes](docs/qualification-v0.2.md). This does not qualify every operator or establish OS-level isolation. Stable release remains pending.
