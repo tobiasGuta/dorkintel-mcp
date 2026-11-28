@@ -1,21 +1,21 @@
-# Roadmap and acceptance gates
+# Roadmap and closeout
 
-## 0.1 — core prototype
-- Explicit scope snapshot, exact hostname matching, public-resource presets.
-- Search adapters, bounded results, local evidence, read-only analysis.
-- Offline fixtures and reproducible local test command.
+## 0.1 — prototype
 
-## 0.2 — qualification
-- Run tests under Python 3.11 and newer supported versions; lock dependencies.
-- Add stdio protocol handshake and tool enumeration tests.
-- Benchmark provider operator fidelity on owned test domains using known public documents.
-- Check rate limits, response schemas, attribution and partial-failure behavior.
-- Add durable per-provider budgets and audit records for failed attempts.
+Implemented scope snapshots, exact hostname checks, public-resource presets, bounded provider adapters, local evidence and read-only analysis.
 
-## 0.3 — interoperability
-- Review the actual Recon MCP and H1-Scope-Watcher schemas.
-- Define versioned, loss-aware evidence export and scope import with expiry/exclusion semantics.
-- Add integration contract tests; no silent scope expansion.
+## 0.2 — RC2 checkpoint
 
-## Release gate
-No production-ready claim until live provider tests, dependency audit, client interoperability, storage threat-model review and scope regression tests are complete.
+Completed the reported offline regression and stdio integration suite, persistent per-database accounting, scope and storage hardening, hash-locked Fedora dependency installation, offline packaged build, limited Brave smoke tests and Codex/Antigravity interoperability. Phase A is complete for its limited descriptive purpose. A controlled fixture corpus has been deployed and audited but its Brave index coverage remains unknown.
+
+See [current qualification status](status.md) for precise evidence and limitations.
+
+## Deferred research (not a commitment)
+
+- Controlled positive/negative operator benchmarks after adequate fixture index coverage.
+- Minimized provider-reported matching telemetry, versioned per-operator qualification and offline evaluators.
+- Independent security review, stronger client isolation, platform qualification and reproducible builds.
+- Scope provenance and approved historical evidence preservation without weakening authorization.
+- Versioned interoperability contracts with other research tools; no silent scope expansion.
+
+No active v0.3 implementation or stable release is implied. The owner elected to conclude this project at the working RC2 checkpoint. A future release would require an explicit review and qualification decision.
