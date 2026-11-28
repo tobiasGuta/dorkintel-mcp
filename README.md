@@ -112,4 +112,17 @@ This snapshot is version-pinned, not hash-locked; build isolation may still reso
 
 RC1 uses a cooperative 30-second async network deadline and a nonblocking, per-database Linux file lock across live search execution. A process that stalls outside the async event loop may exceed the deadline, but a second cooperating writer cannot dispatch while the file lock is held. The lock is not an OS sandbox. Use a private, operator-owned database directory (0700) and file (0600). Existing sidecars must also be private. Scope rechecks reduce but cannot eliminate local revocation races or retract submitted queries. Do not delete the lock file while clients run. Release-candidate tests must be rerun before trusting it.
 
-RC2 corrects the FastMCP event-loop boundary: search execution runs in a worker thread using AnyIO, preserving the synchronous ledger/file-lock lifecycle. The new stdio integration test exercises the actual server and mocked HTTP adapter without using live credentials. RC2 qualification is pending.
+RC2 corrects the FastMCP event-loop boundary: search execution runs in a worker thread using AnyIO, preserving the synchronous ledger/file-lock lifecycle. The new stdio integration test exercises the actual server and mocked HTTP adapter without using live credentials. RC2 passed the operator-reported 56 offline tests, live Brave smoke test and both CI workflows. See qualification notes for limits.
+
+## RC2 hash-enforced dependency installation
+
+For Fedora x86_64 and CPython 3.15, install the [RC2 lock](requirements/rc2-fedora-py315-x86_64.lock) into a fresh environment using the operator's downloaded wheelhouse:
+
+```sh
+python3 -m venv .venv-repro
+.venv-repro/bin/python -m pip install --no-index --find-links /tmp/dorkintel-rc2-wheelhouse --require-hashes -r requirements/rc2-fedora-py315-x86_64.lock
+PYTHONPATH="$PWD/src" .venv-repro/bin/python -m pytest -q
+.venv-repro/bin/python -m pip check
+```
+
+This verifies third-party runtime/development wheels and tests the checked-out source directly. It does not install the project entry point or lock build tooling. Build backend and pip are outside this lock; verify them separately before a reproducible packaged deployment. Fresh installation verification remains pending. No wheel binaries are committed.

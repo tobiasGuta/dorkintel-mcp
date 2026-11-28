@@ -23,7 +23,7 @@ Source commit: `1627c698a797d5908b6d0d1fdb429ce12b367798`. Operator-reported ter
 | Logging | No full HTTP query line visible in supplied successful smoke-test output |
 | pip-audit 2.10.1, strict | No known vulnerabilities found |
 
-The exact 33 dependency versions from the reported freeze are preserved in [qualified-fedora-py315.txt](../requirements/qualified-fedora-py315.txt). This includes development dependencies, excludes the editable project, and is not a hash-verified lock. Audit findings reflect the reported scan time, not a guarantee of future safety. The author has not independently rerun the operator's tests.
+The exact 34 dependency versions from the reported freeze are preserved in [qualified-fedora-py315.txt](../requirements/qualified-fedora-py315.txt). This includes development dependencies, excludes the editable project, and is not a hash-verified lock. Audit findings reflect the reported scan time, not a guarantee of future safety. The author has not independently rerun the operator's tests.
 
 ## Remaining release gates
 
@@ -47,3 +47,9 @@ At commit `6b5b7d42c40550a704e73407164cdc100f24d233`, the operator reported 54 o
 ### RC2 fixture correction
 
 At commit `e59d1a4031245b5d6a0fdb16a27f5849da82cf11`, the operator reported 54 passing tests and two failing stdio cases (expected ok or rate_limited, observed provider_error); pip check passed. The fixture used functools.partial to supply a mock transport, but the adapter explicitly passed transport=None, which overrides the partial's keyword default. This mechanism was reproduced independently using a local HTTPX client without making a network request. The old fixture could therefore attempt real HTTP using a dummy credential; the actual upstream status was not captured. The revised fixture explicitly passes MockTransport to the original async adapter, blocks both synchronous and asynchronous default HTTPX network transports in the child, and asserts exactly one mock invocation. No runtime source, dependency, or version changes are included in this test-only correction. RC2 remains unqualified until the corrected integration suite and live smoke test pass.
+
+## RC2 qualification evidence
+
+At commit `ca06bb67e79eb8825c1c8b533f5d0e90ac0b189d`, operator reported 56 tests passed in 2.27 seconds, including both real stdio mocked-HTTP integration cases. pip check passed and the working tree was clean. GitHub Actions runs [46093685225](https://github.com/tobiasGuta/dorkintel-mcp/actions/runs/46093685225) and [46093680977](https://github.com/tobiasGuta/dorkintel-mcp/actions/runs/46093680977) both completed successfully. The live Brave documentation smoke test returned 10/10 accepted rows in 731 ms, with no malformed, mismatched, duplicate, attribution-rejected, truncated or excess rows. Evidence retrieval and export, private 0600 database and 0700 directory, budget persistence across restart and read-only execution blocking passed. The test omitted the Brave key from its explicit read-only environment; key absence within the child was not independently inspected. Strict pip-audit 2.10.1 reported no known vulnerabilities on the RC2 dependency freeze.
+
+The operator-provided 34 wheel hashes match all 34 frozen names and versions. [RC2 dependency lock](../requirements/rc2-fedora-py315-x86_64.lock) enforces those hashes using pip. The wheel bytes were not independently inspected by the reviewer. A fresh hash-enforced install and regression suite remain pending; setuptools/build dependencies and pip are not covered. This is a platform-specific development/runtime lock, not a fully reproducible source build. Provider operator fidelity, installed client interoperability and stable release remain pending. No live credentials included.
