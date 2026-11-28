@@ -25,7 +25,10 @@ def test_evidence_and_readonly(tmp_path, monkeypatch):
     reader = Service(scope, db, readonly=True)
     assert reader.get(result["id"]) == result
     assert reader.history() == [result]
-    assert reader.compare(result["id"], result["id"])["shared"] == ["https://example.com/doc"]
+    assert result["status"] == "partial"
+    assert result["quality"]["scope_mismatch"] == 1
+    with pytest.raises(ValueError, match="successful"):
+        reader.compare(result["id"], result["id"])
     with pytest.raises(ValueError, match="Read-only"):
         reader.execute("example.com", "documentation", "brave")
     with pytest.raises(ValueError, match="cooldown"):

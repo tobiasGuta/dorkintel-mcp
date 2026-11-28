@@ -1,6 +1,6 @@
 # DorkIntel MCP
 
-**v0.1.0 — experimental, not production-qualified.** Local-first, passive search-index evidence for authorized security research. Designed for Codex and Gemini with separate execution and analysis profiles.
+**v0.2.0 development preview — experimental, not production-qualified.** Local-first, passive search-index evidence for authorized security research. Designed for Codex and Gemini with separate execution and analysis profiles.
 
 ## Features
 
@@ -32,7 +32,7 @@ Configure provider keys in your local environment, never in Git:
 - SERPER_API_KEY: Serper Google results.
 - DORKINTEL_SEARXNG_PORT: local SearXNG port on 127.0.0.1, JSON format enabled.
 
-No provider is required to preview queries. Live queries can cost money; limits are 50 attempts per process, a two-second per-provider cooldown, and 20 returned results per call. These are not durable or account-wide quotas. Configure hard spending limits at the provider.
+No provider is required to preview queries. Live queries can cost money; defaults are 20 attempts per UTC day and 200 per UTC month, a two-second per-provider cooldown, and 20 returned results per call. Reservations persist across processes sharing one database. Configure DORKINTEL_DAILY_LIMIT and DORKINTEL_MONTHLY_LIMIT outside MCP. This is not an account-wide quota and does not include prior v0.1 searches or external clients. Failed and interrupted attempts consume reservations. Configure hard spending limits at the provider.
 
 ## Client configuration
 
@@ -71,7 +71,9 @@ Client configuration and inherited environment behavior should be checked agains
 | search_scoped | Execute one public-resource index query |
 | list_search_history | View current-snapshot records |
 | get_search_evidence | Read one record |
-| compare_results | Compare matching intent URL projections |
+| compare_results | Compare successful matching intent URL projections |
+| get_usage | Local request budget and provider health |
+| export_evidence | Versioned scope-checked evidence envelope |
 
 Example tool arguments: host=example.com, preset=documentation, provider=brave, filetype=pdf, max_results=10. This example only works after a valid, authorized scope is configured.
 
@@ -83,8 +85,12 @@ SQLite defaults to ~/.local/share/dorkintel/evidence.sqlite and requires private
 
 ## Development status
 
-Mock-based tests are included; live credentials, provider fidelity benchmarks, Codex/Gemini interoperability and dependency locking are outstanding. Recon MCP / H1-Scope-Watcher integration is intentionally deferred until their versioned contracts are verified. No official provider partnership is implied.
+The operator reported 26 passing v0.1 tests and a successful live Brave public-documentation MCP smoke test. SearXNG engines remain experimental after access denial, scope mismatch, CAPTCHA and malformed URLs. The v0.2 branch requires independent offline and live regression qualification; comprehensive operator fidelity, Codex/Gemini interoperability and dependency locking remain outstanding. Recon MCP / H1-Scope-Watcher integration is intentionally deferred until their versioned contracts are verified. No official provider partnership is implied.
 
 References: [Brave API](https://api-dashboard.search.brave.com/app/documentation/web-search), [Serper](https://serper.dev/), [SearXNG API](https://docs.searxng.org/dev/search_api.html), [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk).
 
 See SECURITY.md for the threat model.
+
+## v0.2 evidence quality
+
+The v2 schema adds counts, timing, and explicit status values. Empty, partial, rejected or failed searches are not proof of absence. Circuit breakers pause failed providers (24h for CAPTCHA/access denial, 1h for rate limits, shorter intervals for other errors). No retries or fallback are automatic. HTTP transport logs are suppressed in the server; provider queries and local evidence remain sensitive. Old v1 records are readable under their original scope digest; no historical usage is inferred. Use a private database shared by your two clients, and avoid parallel independent databases if enforcing a single budget.

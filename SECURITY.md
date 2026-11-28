@@ -12,9 +12,9 @@ Scope is host-only and conservative. For path restrictions, mixed ownership, wil
 
 - Search providers may ignore operators, return incomplete or stale results, or rewrite queries.
 - SearXNG requires a trusted local instance and correct engine configuration.
-- Per-process rate and request limits reset on restart. Provider-side spending limits are required.
+- Request reservations persist within one database, not across databases or API accounts. Provider-side spending limits are required. System clock changes and local operator changes to limits can affect accounting.
 - A projected URL is not a full original URL and can collapse distinct query variants.
-- No live provider qualification, independent audit, dependency lock or end-to-end MCP compatibility test has been completed yet.
+- An operator-reported v0.1 Brave end-to-end smoke test passed. The v0.2 branch is not qualified; independent audit, dependency lock, comprehensive operator testing and client interoperability remain outstanding.
 - Provider-specific data handling and retention terms must be checked by the operator.
 
 Report security issues privately to the repository maintainer; do not include credentials or real target data in public issues.

@@ -9,7 +9,10 @@ import time
 import uuid
 
 from .core import Scope, PROVIDERS, compile_query, project_url
-from . import providers
+from . import providers, ledger
+from contextlib import closing
+import httpx
+from urllib.parse import urlsplit
 
 
 class Service:
@@ -17,8 +20,6 @@ class Service:
         self.scope_path, self.db_path = scope_path, db_path
         self.readonly = readonly
         self.lock = Lock()
-        self.last = {}
-        self.requests = 0
 
     def scope(self):
         return Scope.load(self.scope_path)
@@ -37,6 +38,7 @@ class Service:
             raise ValueError("Database permissions must be 0600")
         db = sqlite3.connect(self.db_path)
         db.execute("CREATE TABLE IF NOT EXISTS evidence (id TEXT PRIMARY KEY, ts TEXT NOT NULL, body TEXT NOT NULL)")
+        ledger.initialize(db)
         return db
 
     def execute(self, host, preset, provider, filetype="", max_results=10):
@@ -48,34 +50,81 @@ class Service:
         plan = compile_query(scope, host, preset, provider, filetype)
         if not providers.configured(provider):
             raise ValueError("Provider not configured")
-        with self.lock:
-            if self.requests >= 50:
-                raise ValueError("Process request budget exhausted")
-            if time.monotonic() - self.last.get(provider, -100) < 2:
-                raise ValueError("Provider cooldown: try again later")
-            # Validate storage before spending provider credits.
-            with self.connect() as db:
-                scope.check_expiry()
-                self.last[provider] = time.monotonic()
-                self.requests += 1
+        with self.lock, closing(self.connect()) as db:
+            scope.check_expiry()
+            ident = ledger.reserve(db, provider)
+            started = time.monotonic()
+            rows, status = [], "provider_unavailable"
+            try:
+                # Recheck the operator-controlled snapshot immediately before dispatch.
+                if self.scope().digest != scope.digest:
+                    raise providers.ProviderFailure("scope_changed")
                 rows, status = providers.search(plan, max_results)
-                observations, seen = [], set()
+            except (httpx.HTTPError, ValueError, OSError) as exc:
+                status = providers.failure_status(exc)
+            elapsed = round((time.monotonic()-started)*1000)
+            observations, seen = [], set()
+            counts = {"examined": len(rows), "malformed_or_unsafe": 0,
+                      "scope_mismatch": 0, "duplicates": 0, "accepted": 0,
+                      "beyond_limit": 0}
+            # No stale-scope results are exposed or recorded.
+            try:
+                if self.scope().digest != scope.digest:
+                    status = "scope_changed"
+            except (ValueError, OSError, KeyError, TypeError):
+                status = "scope_changed"
+            if status in ("ok", "partial"):
                 for rank, raw in rows:
-                    url = project_url(raw, scope, plan["host"])
-                    if url is None or url in seen:
-                        continue
-                    seen.add(url)
-                    observations.append({"url_projection": url, "provider_rank": rank,
-                                         "verification": "unverified_index_observation"})
-                    if len(observations) == max_results:
-                        break
-                record = {"id": str(uuid.uuid4()), "timestamp": datetime.now(timezone.utc).isoformat(),
-                          "schema": "dorkintel.evidence.v1", "plan": plan, "status": status,
-                          "target_contacted_by_dorkintel": False, "results": observations,
-                          "raw_rows_examined": len(rows), "url_projection": "query_and_fragment_removed"}
-                db.execute("INSERT INTO evidence VALUES (?, ?, ?)",
-                           (record["id"], record["timestamp"], json.dumps(record)))
-                return record
+                    projected = project_url(raw, scope, plan["host"])
+                    if projected is None:
+                        try:
+                            h = urlsplit(raw).hostname if isinstance(raw, str) else None
+                        except ValueError:
+                            h = None
+                        bucket = ("scope_mismatch" if h and h != plan["host"] else
+                                  "malformed_or_unsafe")
+                        counts[bucket] += 1
+                    elif projected in seen:
+                        counts["duplicates"] += 1
+                    else:
+                        seen.add(projected)
+                        if len(observations) >= max_results:
+                            counts["beyond_limit"] += 1
+                        else:
+                            observations.append({"url_projection": projected, "provider_rank": rank,
+                                                 "verification": "unverified_index_observation"})
+                counts["accepted"] = len(observations)
+                if not observations:
+                    if counts["scope_mismatch"]:
+                        status = "scope_mismatch"
+                    elif counts["malformed_or_unsafe"]:
+                        status = "malformed_results"
+                    elif status == "ok":
+                        status = "empty_unverified"
+                elif counts["scope_mismatch"] or counts["malformed_or_unsafe"]:
+                    status = "partial"
+            record = {"id": ident, "timestamp": datetime.now(timezone.utc).isoformat(),
+                      "schema": "dorkintel.evidence.v2", "plan": plan, "status": status,
+                      "target_contacted_by_dorkintel": False, "results": observations,
+                      "raw_rows_examined": len(rows), "quality": counts,
+                      "elapsed_ms": elapsed, "url_projection": "query_and_fragment_removed"}
+            with db:
+                ledger.finish(db, ident, status, elapsed)
+                # Store failures too, except revoked/expired scope observations.
+                if status != "scope_changed":
+                    db.execute("INSERT INTO evidence VALUES (?, ?, ?)",
+                               (ident, record["timestamp"], json.dumps(record)))
+            if status == "scope_changed":
+                return {"status": status, "id": ident, "results": []}
+            return record
+
+    def usage(self):
+        if not self.db_path.exists():
+            daily, monthly = ledger.limits()
+            return {"daily_limit": daily, "monthly_limit": monthly, "daily_used": 0,
+                    "monthly_used": 0, "accounting": "per_database_utc", "providers": []}
+        with closing(self.connect(read=True)) as db:
+            return ledger.snapshot(db)
 
     def history(self, limit=20):
         if type(limit) is not int or not 1 <= limit <= 100:
@@ -84,7 +133,7 @@ class Service:
         if not self.db_path.exists():
             return []
         records = []
-        with self.connect(read=True) as db:
+        with closing(self.connect(read=True)) as db:
             for (body,) in db.execute("SELECT body FROM evidence ORDER BY ts DESC LIMIT 1000"):
                 r = json.loads(body)
                 if r["plan"]["scope_digest"] == scope.digest and scope.permits(r["plan"]["host"]):
@@ -97,7 +146,7 @@ class Service:
         scope = self.scope()
         if not self.db_path.exists():
             return None
-        with self.connect(read=True) as db:
+        with closing(self.connect(read=True)) as db:
             row = db.execute("SELECT body FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
         if row is None:
             return None
@@ -110,6 +159,8 @@ class Service:
         a, b = self.get(first_id), self.get(second_id)
         if a is None or b is None:
             raise ValueError("Evidence not available under current scope")
+        if a["status"] != "ok" or b["status"] != "ok":
+            raise ValueError("Compare only successful non-partial observations")
         if any(a["plan"][key] != b["plan"][key] for key in ("host", "preset", "filetype")):
             raise ValueError("Compare matching search intents only")
         left = {x["url_projection"] for x in a["results"]}

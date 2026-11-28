@@ -3,6 +3,26 @@ import json
 import os
 import httpx
 
+
+class ProviderFailure(ValueError):
+    def __init__(self, status):
+        super().__init__(status)
+        self.status = status
+
+
+def failure_status(exc):
+    if isinstance(exc, ProviderFailure):
+        return exc.status
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        return {401: 'access_denied', 403: 'access_denied', 429: 'rate_limited'}.get(code, 'provider_error')
+    if isinstance(exc, httpx.TimeoutException):
+        return 'timeout'
+    if isinstance(exc, httpx.HTTPError):
+        return 'provider_unavailable'
+    return 'malformed_response'
+
+
 MAX_BYTES = 2_000_000
 ENGINE = {
     "searxng_google": "google", "searxng_bing": "bing",
@@ -46,14 +66,16 @@ def search(plan: dict, count: int, transport=None) -> tuple[list, str]:
             buffer = bytearray()
             for chunk in response.iter_bytes(chunk_size=65536):
                 if len(buffer) + len(chunk) > MAX_BYTES:
-                    raise ValueError("Provider response too large")
+                    raise ProviderFailure("malformed_response")
                 buffer.extend(chunk)
     data = json.loads(buffer)
     if not isinstance(data, dict):
         raise ValueError("Malformed provider response")
     status = "ok"
     if provider == "brave":
-        web = data.get("web", {})
+        web = data.get("web")
+        if web is None and data.get("type") == "search":
+            web = {}
         rows = web.get("results", []) if isinstance(web, dict) else None
         key = "url"
     elif provider == "google":
@@ -62,13 +84,30 @@ def search(plan: dict, count: int, transport=None) -> tuple[list, str]:
             raise ValueError("Unexpected Serper response")
     else:
         rows, key = data.get("results"), "url"
-        if data.get("unresponsive_engines"):
+        failures = data.get("unresponsive_engines", [])
+        if not isinstance(failures, list):
+            raise ProviderFailure("malformed_response")
+        for failure in failures:
+            if isinstance(failure, (list, tuple)) and len(failure) >= 2 and failure[0] == ENGINE[provider]:
+                reason = str(failure[1]).lower()
+                if "captcha" in reason:
+                    raise ProviderFailure("captcha_required")
+                if "denied" in reason or "forbidden" in reason:
+                    raise ProviderFailure("access_denied")
+                if "too many requests" in reason or "rate limit" in reason:
+                    raise ProviderFailure("rate_limited")
+                if "timeout" in reason:
+                    raise ProviderFailure("timeout")
+                raise ProviderFailure("provider_unavailable")
+        if failures:
             status = "partial"
     if not isinstance(rows, list):
         raise ValueError("Malformed results")
     observations = []
     for rank, row in enumerate(rows[:100], 1):
         if not isinstance(row, dict):
+            status = 'partial'
+            observations.append((rank, None))
             continue
         if provider in ENGINE:
             engines = row.get("engines", [])
