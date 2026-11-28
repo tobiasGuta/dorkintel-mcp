@@ -143,6 +143,12 @@ async def _search(plan: dict, count: int, transport=None) -> SearchBatch:
 def search(plan: dict, count: int, transport=None) -> SearchBatch:
     """Synchronous entry point for MCP worker threads; no automatic retry."""
     try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("Synchronous provider adapter requires a worker thread")
+    try:
         return asyncio.run(_search(plan, count, transport))
     except TimeoutError as exc:
         raise ProviderFailure("timeout") from exc

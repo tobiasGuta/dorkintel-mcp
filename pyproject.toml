@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dorkintel-mcp"
-version = "0.2.0rc1"
+version = "0.2.0rc2"
 description = "Scope-aware passive public search-index evidence MCP"
 requires-python = ">=3.11"
-dependencies = ["mcp>=1.12,<2", "httpx>=0.28,<1"]
+dependencies = ["mcp>=1.12,<2", "httpx>=0.28,<1", "anyio>=4,<5"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10"]

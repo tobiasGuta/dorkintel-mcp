@@ -1,6 +1,6 @@
 # DorkIntel MCP
 
-**v0.2.0rc1 release candidate — experimental, not production-qualified.** Local-first, passive search-index evidence for authorized security research. Designed for Codex and Gemini with separate execution and analysis profiles.
+**v0.2.0rc2 release candidate — experimental, not production-qualified.** Local-first, passive search-index evidence for authorized security research. Designed for Codex and Gemini with separate execution and analysis profiles.
 
 ## Features
 
@@ -111,3 +111,5 @@ python -m pytest -q
 This snapshot is version-pinned, not hash-locked; build isolation may still resolve build dependencies separately. It is not verified for other Python versions/platforms. Re-audit before deployment.
 
 RC1 uses a cooperative 30-second async network deadline and a nonblocking, per-database Linux file lock across live search execution. A process that stalls outside the async event loop may exceed the deadline, but a second cooperating writer cannot dispatch while the file lock is held. The lock is not an OS sandbox. Use a private, operator-owned database directory (0700) and file (0600). Existing sidecars must also be private. Scope rechecks reduce but cannot eliminate local revocation races or retract submitted queries. Do not delete the lock file while clients run. Release-candidate tests must be rerun before trusting it.
+
+RC2 corrects the FastMCP event-loop boundary: search execution runs in a worker thread using AnyIO, preserving the synchronous ledger/file-lock lifecycle. The new stdio integration test exercises the actual server and mocked HTTP adapter without using live credentials. RC2 qualification is pending.

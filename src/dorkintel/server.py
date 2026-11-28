@@ -9,6 +9,7 @@ from .providers import configured
 from .service import Service
 import httpx
 import sqlite3
+import anyio
 
 mcp = FastMCP("DorkIntel")
 # Suppress transport logs containing confidential query URLs.
@@ -41,11 +42,15 @@ def preview_query(host: str, preset: str, provider: str, filetype: str = "") -> 
 
 
 @mcp.tool()
-def search_scoped(host: str, preset: str, provider: str, filetype: str = "",
+async def search_scoped(host: str, preset: str, provider: str, filetype: str = "",
                   max_results: int = 10) -> dict:
     """Search an explicitly authorized host for public resources. No direct target contact."""
     try:
-        return service.execute(host, preset, provider, filetype, max_results)
+        # FastMCP may invoke synchronous tools on its active event loop.
+        # Keep SQLite, flock and the adapter's asyncio.run in a worker thread.
+        # AnyIO's default non-abandoning cancellation preserves the lifecycle.
+        return await anyio.to_thread.run_sync(
+            service.execute, host, preset, provider, filetype, max_results)
     except httpx.HTTPStatusError as exc:
         # Do not expose provider response bodies, headers, or request URLs.
         return {"status": "provider_error", "http_status": exc.response.status_code}

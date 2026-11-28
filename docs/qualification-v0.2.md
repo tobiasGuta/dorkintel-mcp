@@ -39,3 +39,7 @@ No API keys, private target details or real vulnerability evidence are included 
 ## RC1 retest required
 
 Runtime modifications after the documented source commit invalidate its release-level qualification. Run the complete offline suite, pip check, repeat isolated one-request runtime test (application version 0.2.0rc1), verify failure-path logging, and re-audit the actual installed dependency set before release. The earlier version snapshot remains historical evidence, not a hash lock.
+
+## RC1 outcome and RC2 correction
+
+At commit `6b5b7d42c40550a704e73407164cdc100f24d233`, the operator reported 54 offline tests passed in 0.58 s and pip check passed on Fedora Python 3.15.2. Two GitHub Actions runs (46092886695 and 46092886859) reported success. The live RC1 stdio test nevertheless failed after tool discovery and version verification: FastMCP invoked the synchronous search function in an active event loop, and the adapter's asyncio.run raised RuntimeError before its coroutine ran. No successful live search or evidence was recorded in that test; a local reservation may have been made, but provider billing was not independently checked. RC2 offloads the complete synchronous search lifecycle using AnyIO and adds offline subprocess stdio regression tests for successful and failed provider responses. Repeat the full suite and live smoke test with version 0.2.0rc2 before release. The previously reported v0.2.0 live qualification does not qualify RC2.
